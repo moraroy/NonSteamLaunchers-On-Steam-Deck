@@ -326,12 +326,23 @@ def get_json(url, method="GET", data=None):
 
 
 def normalize(name):
-    name = re.sub(r"[™®©]", "", name.lower().strip())
-    name = re.sub(r"[^\w\s]", "", name)
-    return re.sub(r"\s+", " ", name).strip()
+    name = name.lower()
+    name = re.sub(r'[®™]', '', name)
+    name = re.sub(r'\band\b', '&', name)
+    name = name.replace('&', ' ')
+    name = re.sub(r'[-–—:]', ' ', name)
+    name = re.sub(r'[^\w\s]', '', name)
+    return ' '.join(name.split())
+
+
 
 
 def sanitize(name):
+    name = name.lower().strip()
+
+    name = re.sub(r"\band\b", "&", name)
+    name = name.replace("&", " ")
+
     for suffix in (
         ".com", ".net", ".org", ".io", ".co",
         ".tv", ".app", ".edu", ".gov"
@@ -340,7 +351,9 @@ def sanitize(name):
             name = name[:-len(suffix)]
             break
 
-    return re.sub(r"[^\w\s]", "", name)
+    return re.sub(r"[^\w\s]", "", name).strip()
+
+
 
 
 def search_games(name):
