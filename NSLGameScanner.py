@@ -7189,10 +7189,18 @@ else:
 #Scanners
 # Epic Games Scanner
 item_dir = f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{epic_games_launcher}/pfx/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/"
+
+# Files to ignore
+ignored_files = {
+    "overlay.item",
+    "service.item",
+    "support.item"
+}
+
 if os.path.exists(item_dir):
 
     for item_file in os.listdir(item_dir):
-        if not item_file.endswith('.item'):
+        if not item_file.endswith('.item') or item_file in ignored_files:
             continue
 
         item_file_path = os.path.join(item_dir, item_file)
@@ -7226,7 +7234,6 @@ if os.path.exists(item_dir):
             if not os.path.exists(install_location_linux):
                 continue
 
-
         exe_path = (
             f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
             f"{epic_games_launcher}/pfx/drive_c/Program Files/"
@@ -7248,6 +7255,7 @@ if os.path.exists(item_dir):
             f"'com.epicgames.launcher://apps/{app_name}"
             f"?action=launch&silent=true'"
         )
+
         # Epic's EOS overlay hooks DXGI by writing x86 jumps into Proton's arm64 dxgi.dll, which crashes the launcher
         if platform.machine() == "aarch64":
             launch_options = f"{EPIC_OVERLAY_HOOK_OFF} {launch_options}"
@@ -7265,6 +7273,7 @@ if os.path.exists(item_dir):
 else:
     print("Epic Games Launcher data not found. Skipping Epic Games Scanner.")
 #End of the Epic Games Scanner
+
 
 
 
