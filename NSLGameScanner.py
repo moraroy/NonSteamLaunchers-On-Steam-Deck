@@ -8291,71 +8291,198 @@ else:
 
 # HoYo Play Scanner
 
-file_path = f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{hoyoplay_launcher}/pfx/drive_c/users/steamuser/AppData/Roaming/Cognosphere/HYP/1_0/data/gamedata.dat"
+file_path = (
+    f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
+    f"{hoyoplay_launcher}/pfx/drive_c/users/steamuser/"
+    "AppData/Roaming/Cognosphere/HYP/1_0/data/gamedata.dat"
+)
 
-# Check if the file exists
-if not os.path.exists(file_path):
-    print("Skipping HoYo Play scanner: File does not exist.")
+if not os.path.isfile(file_path):
+    print("Skipping HoYoPlay scanner: File does not exist.")
+
 else:
     def extract_json_objects(data):
         decoder = json.JSONDecoder()
+        decoded = data.decode("utf-8", errors="ignore")
         json_objects = []
 
-        decoded = data.decode("utf-8", errors="ignore")
         idx = 0
         length = len(decoded)
 
         while idx < length:
+            if decoded[idx] not in "{[":
+                idx += 1
+                continue
+
             try:
-                json_obj, end = decoder.raw_decode(decoded[idx:])
-                if isinstance(json_obj, dict):
-                    json_objects.append(json_obj)
-                idx += end
+                obj, end = decoder.raw_decode(decoded, idx)
+
+                if isinstance(obj, dict):
+                    json_objects.append(obj)
+
+                elif isinstance(obj, list):
+                    json_objects.extend(
+                        item for item in obj
+                        if isinstance(item, dict)
+                    )
+
+                idx = end
+
             except json.JSONDecodeError:
                 idx += 1
 
         return json_objects
 
     with open(file_path, "rb") as f:
-        f.read(8)
         raw_data = f.read()
 
-    json_objects = extract_json_objects(raw_data)
+    json_objects = extract_json_objects(raw_data[8:])
 
     games = {}
+
     for entry in json_objects:
-        exe = entry.get("gameInstallStatus", {}).get("gameExeName", "").strip()
+        install_status = entry.get("gameInstallStatus") or {}
+
+        exe = install_status.get("gameExeName", "").strip()
         path = entry.get("installPath", "").strip()
         persist = entry.get("persistentInstallPath", "").strip()
         name = entry.get("gameShortcutName", "").strip()
         biz = entry.get("gameBiz", "").strip()
 
-        if exe and path:
-            key = name or exe
-            if key not in games:
-                games[key] = {
-                    "exe_name": exe,
-                    "install_path": path,
-                    "persistent_path": persist,
-                    "shortcut_name": name,
-                    "gamebiz": biz,
-                }
+        if not exe or not biz:
+            continue
 
-    if games:
-        for game, details in sorted(games.items()):
-            display_name = details["shortcut_name"] or game
-            game_biz = details["gamebiz"]
-            launch_options = f'STEAM_COMPAT_DATA_PATH="{logged_in_home}/.local/share/Steam/steamapps/compatdata/{hoyoplay_launcher}/" %command% "--game={game_biz}"'
-            exe_path = f'"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{hoyoplay_launcher}/pfx/drive_c/Program Files/HoYoPlay/launcher.exe"'
-            start_dir = f'"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{hoyoplay_launcher}/pfx/drive_c/Program Files/HoYoPlay"'
+        key = (biz, exe, name)
 
-            if not details["install_path"] and not details["persistent_path"]:
+        if key not in games:
+            games[key] = {
+                "exe_name": exe,
+                "install_path": "",
+                "persistent_path": "",
+                "shortcut_name": name,
+                "gamebiz": biz,
+            }
+
+        game = games[key]
+
+        if path:
+            game["install_path"] = path
+
+        if persist:
+            game["persistent_path"] = persist
+
+        if name:
+            game["shortcut_name"] = name
+
+    print(f"Found {len(json_objects)} JSON records.")
+    print(f"Identified {len(games)} game records.")
+
+    wine_prefix = (
+        f"{logged_in_home}/.local/share/Steam/"
+        f"steamapps/compatdata/{hoyoplay_launcher}/pfx"
+    )
+
+
+
+    for key, details in sorted(games.items()):
+
+        display_name = (
+            details["shortcut_name"]
+            or details["exe_name"]
+        )
+
+        install_path = (
+            details["persistent_path"]
+            or details["install_path"]
+        )
+
+        if not install_path:
+            print(f"Skipping {display_name}: no installation path")
+            continue
+
+        install_path = install_path.replace("\\", "/")
+
+        if ":" in install_path:
+            drive, remainder = install_path.split(":", 1)
+
+            drive_link = os.path.join(
+                wine_prefix,
+                "dosdevices",
+                f"{drive.lower()}:"
+            )
+
+            if not os.path.exists(drive_link):
+                print(
+                    f"Skipping {display_name}: "
+                    f"Wine drive {drive}: not mapped"
+                )
                 continue
 
-            create_new_entry(exe_path, display_name, launch_options, start_dir, launcher_name="HoYoPlay")
-            track_game(display_name, "HoYoPlay")
+            drive_target = os.path.realpath(drive_link)
 
-# End of HoYo Play Scanner
+            install_path = os.path.normpath(
+                os.path.join(
+                    drive_target,
+                    remainder.lstrip("/")
+                )
+            )
+
+        if not os.path.isdir(install_path):
+            print(
+                f"Skipping {display_name}: "
+                "installation directory missing"
+            )
+            continue
+
+        game_exe = os.path.join(
+            install_path,
+            details["exe_name"]
+        )
+
+        if not os.path.isfile(game_exe):
+            print(
+                f"Skipping {display_name}: "
+                f"executable missing ({game_exe})"
+            )
+            continue
+
+        print(f"Verified installation: {display_name}")
+
+        game_biz = details["gamebiz"]
+
+        exe_path = (
+            f'"{logged_in_home}/.local/share/Steam/'
+            f'steamapps/compatdata/{hoyoplay_launcher}/'
+            f'pfx/drive_c/Program Files/HoYoPlay/launcher.exe"'
+        )
+
+
+        launch_options = (
+            f'STEAM_COMPAT_DATA_PATH="{logged_in_home}/'
+            f'.local/share/Steam/steamapps/compatdata/'
+            f'{hoyoplay_launcher}/" %command% '
+            f'"--game={game_biz}"'
+        )
+
+        start_dir = (
+            f'"{logged_in_home}/.local/share/Steam/'
+            f'steamapps/compatdata/{hoyoplay_launcher}/'
+            f'pfx/drive_c/Program Files/HoYoPlay"'
+        )
+
+        create_new_entry(
+            exe_path,
+            display_name,
+            launch_options,
+            start_dir,
+            launcher_name="HoYoPlay"
+        )
+
+        track_game(display_name, "HoYoPlay")
+
+# End of HoYoPlay Scanner
+
+
 
 
 
