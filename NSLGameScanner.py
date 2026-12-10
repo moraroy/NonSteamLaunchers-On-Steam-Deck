@@ -6530,6 +6530,7 @@ CSV_URL = "https://raw.githubusercontent.com/Open-Wine-Components/umu-database/m
 # Global variable to store CSV data
 csv_data = []
 
+
 def fetch_and_parse_csv():
     global csv_data
 
@@ -6569,20 +6570,26 @@ def fetch_and_parse_csv():
         with urllib.request.urlopen(CSV_URL, timeout=5) as response:
             if response.status != 200:
                 raise Exception(f"HTTP {response.status}")
+
             content = response.read().decode('utf-8')
             csv_data = [row for row in csv.DictReader(content.splitlines())]
             print("Fetched UMU database from online as fallback.")
+
     except (urllib.error.URLError, Exception) as e:
         print(f"Failed to fetch UMU data from the internet: {e}")
         csv_data = []
 
     return csv_data
 
+
 def list_all_entries():
     global csv_data
+
     if not csv_data:
         csv_data = fetch_and_parse_csv()
+
     return csv_data
+
 
 def extract_umu_id_from_launch_options(launchoptions):
     if 'STEAM_COMPAT_DATA_PATH=' not in launchoptions:
@@ -6615,11 +6622,40 @@ def extract_umu_id_from_launch_options(launchoptions):
 
     return None
 
+
+def extract_store_from_launch_options(launchoptions):
+    # EA
+    if "origin2://game/launch?offerIds=" in launchoptions:
+        return "ea"
+
+    # Amazon
+    if "amazon-games://play/" in launchoptions:
+        return "amazon"
+
+    # Epic
+    if "com.epicgames.launcher://apps/" in launchoptions:
+        return "egs"
+
+    # Ubisoft
+    if "uplay://launch/" in launchoptions:
+        return "ubisoft"
+
+    # GOG
+    if "/command=runGame /gameId=" in launchoptions:
+        return "gog"
+
+    # Unknown / standalone
+    return None
+
+
 def extract_base_path(launchoptions):
     match = re.search(r'STEAM_COMPAT_DATA_PATH="([^"]+)"', launchoptions)
+
     if match:
         return match.group(1)
+
     raise ValueError("STEAM_COMPAT_DATA_PATH not found in launch options")
+
 
 def norm(s):
     return s.strip().lower()
@@ -6628,6 +6664,7 @@ def norm(s):
 def modify_shortcut_for_umu(appname, exe, launchoptions, startingdir):
     # Skip UMU modification for specific titles
     skip_titles = ["genshin impact", "zenless zone zero"]
+
     if appname.lower() in skip_titles:
         print(f"Skipping UMU modification for {appname}.")
         return exe, startingdir, launchoptions
@@ -6637,109 +6674,138 @@ def modify_shortcut_for_umu(appname, exe, launchoptions, startingdir):
         print(f"Launch options for {appname} do not contain STEAM_COMPAT_DATA_PATH. Skipping modification.")
         return exe, startingdir, launchoptions
 
+    # Identify store and codename
+    store_name = extract_store_from_launch_options(launchoptions)
     codename = extract_umu_id_from_launch_options(launchoptions)
+
     if not codename:
         print(f"No codename found in launch options for {appname}. Trying to match appname.")
 
     entries = list_all_entries()
+
     if not entries:
         print(f"No entries found in UMU database. Skipping modification for {appname}.")
         return exe, startingdir, launchoptions
 
-    # Fallback: match by appname if codename not found
-    if not codename:
-        for entry in entries:
-            if entry.get('TITLE') and entry['TITLE'].lower() == appname.lower():
-                codename = entry['CODENAME']
-                break
+    selected_entry = None
 
-    if codename:
-        selected_entry = None
-
+    # Match by codename and store first
+    if codename and store_name:
         for entry in entries:
-            if norm(entry['CODENAME']) == norm(codename):
+            if (
+                norm(entry.get('CODENAME', '')) == norm(codename)
+                and norm(entry.get('STORE', '')) == norm(store_name)
+            ):
                 selected_entry = entry
                 break
 
-        if not selected_entry:
-            print(f"No UMU entry match for codename: {codename}")
-            return exe, startingdir, launchoptions
+    # If store is unknown, match by codename
+    elif codename:
+        for entry in entries:
+            if norm(entry.get('CODENAME', '')) == norm(codename):
+                selected_entry = entry
+                break
 
-        codename = selected_entry['CODENAME']  # preserve canonical casing
-        umu_id = selected_entry['UMU_ID'].replace("umu-", "")
+    # Fallback: match by appname and store
+    if not selected_entry:
+        for entry in entries:
+            if (
+                entry.get('TITLE')
+                and norm(entry['TITLE']) == norm(appname)
+                and (
+                    store_name is None
+                    or norm(entry.get('STORE', '')) == norm(store_name)
+                )
+            ):
+                selected_entry = entry
+                break
 
-        base_path = extract_base_path(launchoptions)
-        new_exe = f'"{logged_in_home}/bin/umu-run" {exe}'
-        new_start_dir = f'"{logged_in_home}/bin/"'
+    if not selected_entry:
+        print(f"No UMU entry match for {appname} (codename: {codename}, store: {store_name}).")
+        return exe, startingdir, launchoptions
 
-        updated_launch = launchoptions
+    # Preserve canonical database values
+    codename = selected_entry['CODENAME']
+    umu_id = selected_entry['UMU_ID'].replace("umu-", "")
 
+    base_path = extract_base_path(launchoptions)
+    new_exe = f'"{logged_in_home}/bin/umu-run" {exe}'
+    new_start_dir = f'"{logged_in_home}/bin/"'
 
-        # Hoyoplay - Extract the game identifier
-        #match = re.search(r'--game=(\w+)', launchoptions)
-        #
-        #if match:
-            #codename = match.group(1)  # Capture the identifier
-            #updated_launch = f"'--game={codename}'"
+    updated_launch = launchoptions
 
-        if "origin2://game/launch?offerIds=" in launchoptions:
-            updated_launch = f'"origin2://game/launch?offerIds={codename}"'
+    # Hoyoplay - Extract the game identifier
+    # match = re.search(r'--game=(\w+)', launchoptions)
+    #
+    # if match:
+    #     codename = match.group(1)
+    #     updated_launch = f"'--game={codename}'"
 
-        elif "amazon-games://play/amzn1.adg.product." in launchoptions:
-            updated_launch = f"-'amazon-games://play/{codename}'"
+    if "origin2://game/launch?offerIds=" in launchoptions:
+        updated_launch = f'"origin2://game/launch?offerIds={codename}"'
 
-        elif "com.epicgames.launcher://apps/" in launchoptions:
-            updated_launch = f"-'com.epicgames.launcher://apps/{codename}?action=launch&silent=true'"
+    elif "amazon-games://play/amzn1.adg.product." in launchoptions:
+        updated_launch = f"-'amazon-games://play/{codename}'"
 
-        elif "uplay://launch/" in launchoptions:
-            updated_launch = f'"uplay://launch/{codename}/0"'
+    elif "com.epicgames.launcher://apps/" in launchoptions:
+        updated_launch = f"-'com.epicgames.launcher://apps/{codename}?action=launch&silent=true'"
 
-        elif "/command=runGame /gameId=" in launchoptions:
-            updated_launch = f'/command=runGame /gameId={codename} /path={launchoptions.split("/path=")[1]}'
+    elif "uplay://launch/" in launchoptions:
+        updated_launch = f'"uplay://launch/{codename}/0"'
 
-        # Remove duplicate STEAM_COMPAT_DATA_PATH if present
-        if 'STEAM_COMPAT_DATA_PATH=' in updated_launch:
-            updated_launch = re.sub(
-                r'STEAM_COMPAT_DATA_PATH="[^"]+" ',
-                '',
-                updated_launch
-            )
+    elif "/command=runGame /gameId=" in launchoptions:
+        updated_launch = f'/command=runGame /gameId={codename} /path={launchoptions.split("/path=")[1]}'
 
-        # Set compat tool name to latest UMU-Proton
-        dir_path = f"{logged_in_home}/.steam/root/compatibilitytools.d"
-        pattern = re.compile(r"UMU-Proton-(\d+(?:\.\d+)*)(?:-(\d+(?:\.\d+)*))?")
-
-        def parse_version(m):
-            main, sub = m.groups()
-            return tuple(map(int, (main + '.' + (sub or '0')).split('.')))
-
-        umu_folders = [
-            (parse_version(m), name)
-            for name in os.listdir(dir_path)
-            if (m := pattern.match(name)) and os.path.isdir(os.path.join(dir_path, name))
-        ]
-
-        compat_tool_name = max(umu_folders)[1] if umu_folders else "UMU-Proton-Latest"
-
-        new_launch_options = (
-            f'STEAM_COMPAT_DATA_PATH="{base_path}" '
-            f'WINEPREFIX="{base_path}pfx" '
-            f'GAMEID="{umu_id}" '
-            f'PROTONPATH="{logged_in_home}/.steam/root/compatibilitytools.d/{compat_tool_name}" '
+    # Remove duplicate STEAM_COMPAT_DATA_PATH if present
+    if 'STEAM_COMPAT_DATA_PATH=' in updated_launch:
+        updated_launch = re.sub(
+            r'STEAM_COMPAT_DATA_PATH="[^"]+" ',
+            '',
+            updated_launch
         )
 
-        # Keep the arm64 Epic overlay fix the rebuilt options would otherwise drop
-        if EPIC_OVERLAY_HOOK_OFF in launchoptions:
-            new_launch_options = f"{EPIC_OVERLAY_HOOK_OFF} {new_launch_options}"
+    # Set compat tool name to latest UMU-Proton
+    dir_path = f"{logged_in_home}/.steam/root/compatibilitytools.d"
+    pattern = re.compile(r"UMU-Proton-(\d+(?:\.\d+)*)(?:-(\d+(?:\.\d+)*))?")
 
-        if '%command%' not in updated_launch:
-            updated_launch = f'%command% {updated_launch}'
+    def parse_version(m):
+        main, sub = m.groups()
+        return tuple(map(int, (main + '.' + (sub or '0')).split('.')))
 
-        new_launch_options += updated_launch
+    umu_folders = [
+        (parse_version(m), name)
+        for name in os.listdir(dir_path)
+        if (m := pattern.match(name)) and os.path.isdir(os.path.join(dir_path, name))
+    ]
 
-        umu_processed_shortcuts[umu_id] = True
+    compat_tool_name = max(umu_folders)[1] if umu_folders else "UMU-Proton-Latest"
 
-        return new_exe, new_start_dir, new_launch_options
+    new_launch_options = (
+        f'STEAM_COMPAT_DATA_PATH="{base_path}" '
+        f'WINEPREFIX="{base_path}pfx" '
+        f'GAMEID="umu-{umu_id}" '
+        f'STORE="{selected_entry["STORE"]}" '
+        f'PROTONPATH="{logged_in_home}/.steam/root/compatibilitytools.d/{compat_tool_name}" '
+    )
+
+    # Keep the arm64 Epic overlay fix the rebuilt options would otherwise drop
+    if EPIC_OVERLAY_HOOK_OFF in launchoptions:
+        new_launch_options = f"{EPIC_OVERLAY_HOOK_OFF} {new_launch_options}"
+
+    if '%command%' not in updated_launch:
+        updated_launch = f'%command% {updated_launch}'
+
+    new_launch_options += updated_launch
+
+    # Record processed shortcut information, including store
+    umu_processed_shortcuts[umu_id] = {
+        "title": selected_entry["TITLE"],
+        "store": selected_entry["STORE"],
+        "codename": selected_entry["CODENAME"],
+        "umu_id": umu_id
+    }
+
+    return new_exe, new_start_dir, new_launch_options
 
     print(f"No UMU entry found for {appname}. Skipping modification.")
     return exe, startingdir, launchoptions
