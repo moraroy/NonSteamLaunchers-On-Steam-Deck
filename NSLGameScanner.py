@@ -7254,91 +7254,157 @@ else:
 
 #Scanners
 # Epic Games Scanner
-item_dir = f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{epic_games_launcher}/pfx/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests/"
 
-# Files to ignore
-ignored_files = {
-    "overlay.item",
-    "service.item",
-    "support.item"
-}
+item_dir = (
+    f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
+    f"{epic_games_launcher}/pfx/drive_c/users/steamuser/"
+    f"AppData/Local/com.epicgames.eglv2/"
+)
 
-if os.path.exists(item_dir):
+installations_file = os.path.join(item_dir, "installations.jsonl")
+library_cache_dir = os.path.join(item_dir, "cache/prod/account")
 
-    for item_file in os.listdir(item_dir):
-        if not item_file.endswith('.item') or item_file in ignored_files:
-            continue
+# Load Epic Games library cache
+library_games = {}
 
-        item_file_path = os.path.join(item_dir, item_file)
+if os.path.exists(library_cache_dir):
 
-        try:
-            with open(item_file_path, 'r') as file:
-                item_data = json.load(file)
-        except (json.JSONDecodeError, OSError, KeyError):
-            continue
-
-        display_name = item_data.get('DisplayName', '')
-        app_name = item_data.get('AppName', '')
-        launch_executable = item_data.get('LaunchExecutable', '')
-        install_location = item_data.get('InstallLocation', '')
-
-        if not display_name or not app_name:
-            continue
-
-        if "Content" in display_name or "Content" in install_location:
-            continue
-
-        if not launch_executable.lower().endswith('.exe'):
-            continue
-
-        if install_location:
-            install_location_linux = install_location.replace(
-                "C:\\",
-                f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{epic_games_launcher}/pfx/drive_c/"
-            ).replace("\\", "/")
-
-            if not os.path.exists(install_location_linux):
+    for root, dirs, files in os.walk(library_cache_dir):
+        for cache_file in files:
+            if not cache_file.endswith("library-cache.json"):
                 continue
 
-        exe_path = (
-            f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
-            f"{epic_games_launcher}/pfx/drive_c/Program Files/"
-            f"Epic Games/Launcher/Portal/Binaries/Win64/"
-            f"EpicGamesLauncher.exe\""
-        )
+            try:
+                with open(os.path.join(root, cache_file), 'r') as file:
+                    cache_data = json.load(file)
+            except (json.JSONDecodeError, OSError):
+                continue
 
-        start_dir = (
-            f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
-            f"{epic_games_launcher}/pfx/drive_c/Program Files/"
-            f"Epic Games/Launcher/Portal/Binaries/Win64/\""
-        )
+            def find_games(data):
+                if isinstance(data, dict):
 
-        launch_options = (
-            f"STEAM_COMPAT_DATA_PATH="
-            f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
-            f"{epic_games_launcher}/\" "
-            f"%command% -"
-            f"'com.epicgames.launcher://apps/{app_name}"
-            f"?action=launch&silent=true'"
-        )
+                    if data.get("recordType") == "APPLICATION":
+                        relationship_id = data.get("relationshipId", "")
 
-        # Epic's EOS overlay hooks DXGI by writing x86 jumps into Proton's arm64 dxgi.dll, which crashes the launcher
-        if platform.machine() == "aarch64":
-            launch_options = f"{EPIC_OVERLAY_HOOK_OFF} {launch_options}"
+                        if relationship_id:
+                            library_games[relationship_id] = data
 
-        create_new_entry(
-            exe_path,
-            display_name,
-            launch_options,
-            start_dir,
-            launcher_name="Epic Games"
-        )
+                    for value in data.values():
+                        find_games(value)
 
-        track_game(display_name, "Epic Games")
+                elif isinstance(data, list):
+                    for value in data:
+                        find_games(value)
+
+            find_games(cache_data)
+
+if os.path.exists(installations_file):
+
+    with open(installations_file, 'r') as file:
+
+        for line in file:
+            try:
+                item_data = json.loads(line)
+            except (json.JSONDecodeError, OSError):
+                continue
+
+            if "installationId" not in item_data:
+                continue
+
+            if not item_data.get("complete", False):
+                continue
+
+            if item_data.get("installationId") in {
+                "overlay",
+                "service",
+                "support"
+            }:
+                continue
+
+            namespace = item_data.get("namespace", '')
+            item_id = item_data.get("itemId", '')
+            artifact_id = item_data.get("artifactId", '')
+
+            launch_executable = item_data.get('launchExecutable', '')
+            install_location = item_data.get('dir', '')
+
+            if not namespace or not item_id or not artifact_id:
+                continue
+
+            if not launch_executable.lower().endswith('.exe'):
+                continue
+
+            # Match installation with Epic library cache
+            relationship_id = f"{namespace}:{item_id}:{artifact_id}"
+
+            game_data = library_games.get(relationship_id, {})
+
+            display_name = game_data.get('title', '')
+            app_name = game_data.get('appId', {}).get('appName', '')
+
+            if not display_name or not app_name:
+                continue
+
+            if "Content" in display_name or "Content" in install_location:
+                continue
+
+            if install_location:
+                install_location_linux = install_location.replace(
+                    "C:\\",
+                    f"{logged_in_home}/.local/share/Steam/steamapps/compatdata/{epic_games_launcher}/pfx/drive_c/"
+                ).replace("\\", "/")
+
+                if not os.path.exists(install_location_linux):
+                    continue
+
+                game_executable = os.path.join(
+                    install_location_linux,
+                    launch_executable.replace("\\", "/")
+                )
+
+                if not os.path.isfile(game_executable):
+                    continue
+
+            exe_path = (
+                f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
+                f"{epic_games_launcher}/pfx/drive_c/users/steamuser/AppData/Local/"
+                f"Epic Games/Launcher/EpicGamesLauncher.exe\""
+            )
+
+            start_dir = (
+                f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
+                f"{epic_games_launcher}/pfx/drive_c/users/steamuser/AppData/Local/"
+                f"Epic Games/Launcher/\""
+            )
+
+            launch_options = (
+                f"STEAM_COMPAT_DATA_PATH="
+                f"\"{logged_in_home}/.local/share/Steam/steamapps/compatdata/"
+                f"{epic_games_launcher}/\" "
+                f"%command% "
+                f"\"com.epicgames.launcher://apps/{app_name}"
+                f"?action=launch&silent=true\""
+            )
+
+            # Epic's EOS overlay hooks DXGI by writing x86 jumps into Proton's arm64 dxgi.dll, which crashes the launcher
+            if platform.machine() == "aarch64":
+                launch_options = f"{EPIC_OVERLAY_HOOK_OFF} {launch_options}"
+
+            create_new_entry(
+                exe_path,
+                display_name,
+                launch_options,
+                start_dir,
+                launcher_name="Epic Games"
+            )
+
+            track_game(display_name, "Epic Games")
 
 else:
-    print("Epic Games Launcher data not found. Skipping Epic Games Scanner.")
+    print("Epic Games installations.jsonl not found. Skipping Epic Games Scanner.")
+
 #End of the Epic Games Scanner
+
 
 
 
