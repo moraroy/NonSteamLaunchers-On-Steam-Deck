@@ -437,6 +437,18 @@ if ! grep -q "^NSL_SCAN_STATE=" "$env_file"; then
     echo "NSL_SCAN_STATE=ON" >> "$env_file"
     echo "NSL_SCAN_STATE added as ON"
 fi
+
+set_nsl_scan_state() {
+    local state="$1"
+    if grep -q "^NSL_SCAN_STATE=" "$env_file"; then
+        sed -i.bak "s/^NSL_SCAN_STATE=.*/NSL_SCAN_STATE=$state/" "$env_file"
+        rm -f "$env_file.bak"
+    else
+        echo "NSL_SCAN_STATE=$state" >> "$env_file"
+    fi
+}
+
+nsl_scan_state=$(grep '^NSL_SCAN_STATE=' "$env_file" | tail -n 1 | cut -d= -f2)
 #End of First Run Env_vars
 
 
@@ -535,7 +547,11 @@ funny_messages=(
   done
 ) &
 message_pid=$!
-python3 "$python_script_path"
+if [ "$nsl_scan_state" = "OFF" ]; then
+    echo "[NSL] Scanner is disabled; skipping automatic scan."
+else
+    python3 "$python_script_path"
+fi
 
 kill $message_pid 2>/dev/null
 show_message "Scanning complete! Your game library looks good!"
@@ -549,7 +565,9 @@ if [ ! -f "$steam_debug_file" ]; then
     nohup /usr/bin/steam -silent %U &>/dev/null &
 fi
 
-if systemctl --user list-unit-files | grep -q "nslgamescanner.service"; then
+if [ "$nsl_scan_state" = "OFF" ]; then
+    echo "[NSL] Scanner is disabled; skipping service start."
+elif systemctl --user list-unit-files | grep -q "nslgamescanner.service"; then
     echo "[NSL] Starting NSL Game Scanner service..."
     systemctl --user start nslgamescanner.service
 else
@@ -2842,6 +2860,9 @@ fi
 
 #Stop Scanner
 function stop_service {
+    # Remember the user's choice when the installer is opened again.
+    set_nsl_scan_state OFF
+
     # Stop the service
     systemctl --user stop nslgamescanner.service
 
@@ -2930,6 +2951,7 @@ if [[ " ${args[@]} " =~ " 🔍 " ]] || [[ $options == "🔍" ]]; then
     # If command line arguments were provided, exit the script
     if [ ${#args[@]} -ne 0 ]; then
         nsl_safe_rm "${logged_in_home}/.config/systemd/user/env_vars"
+        echo "NSL_SCAN_STATE=OFF" >> "$env_file"
         exit 0
     fi
 
@@ -2937,6 +2959,7 @@ if [[ " ${args[@]} " =~ " 🔍 " ]] || [[ $options == "🔍" ]]; then
     zenity --question --text="NSLGameScanner has been stopped and is no longer scanning for games. Do you want to run it again? Pressing 'Yes' will turn on 'Auto Scan' until you stop it again." --width=200 --height=150
     if [ $? = 0 ]; then
         # User wants to run NSLGameScanner again
+        set_nsl_scan_state ON
         show_message "NSLGameScanner is now restarting!"
         update_nsl_game_scanner
 
