@@ -6206,6 +6206,8 @@ def prepare_artwork_for_game(appname, unsigned_shortcut_id, steamid3, logged_in_
     gridp64 = ""
     logo64 = ""
     hero64 = ""
+    icon_reused = False
+
 
     if appname == 'Repair EA App':
         print(f"Skipping artwork for special app: {appname}")
@@ -6229,8 +6231,38 @@ def prepare_artwork_for_game(appname, unsigned_shortcut_id, steamid3, logged_in_
                         encoded_val = b64encode(img_file.read()).decode("utf-8")
                         filename_lower = filename.lower()
 
+                        
                         if "-icon" in filename_lower or filename_lower.endswith(".ico"):
+        
+                            if icon_reused:
+                                continue
+        
+                            icon_ext = os.path.splitext(filename)[1].lower()
+        
+                            if icon_ext not in (".ico", ".png"):
+                                continue
+        
+                            new_icon = os.path.join(
+                                grid_dir,
+                                f"{unsigned_shortcut_id}-icon{icon_ext}"
+                            )
+        
+                            if os.path.abspath(filepath) != os.path.abspath(new_icon):
+                                shutil.copy2(filepath, new_icon)
+                            subprocess.run(
+                                [
+                                    "setfattr",
+                                    "-n", "user.xdg.tags",
+                                    "-v", appname,
+                                    new_icon
+                                ],
+                                check=True
+                            )
+        
+                            icon_reused = True
+                            print(f"[Artwork] Reused local icon: {new_icon}")
                             continue
+                    
 
                         if "_logo." in filename_lower and not logo64:
                             logo64 = encoded_val
