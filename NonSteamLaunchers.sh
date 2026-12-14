@@ -1159,6 +1159,7 @@ chrome_entries=(
   "FALSE|OnePlay"
   "FALSE|AirGPU"
   "FALSE|CloudDeck"
+  "FALSE|Ministry of Gaming"
   "FALSE|JioGamesCloud"
   "FALSE|WatchParty"
   "FALSE|Netflix"
@@ -3742,7 +3743,7 @@ if [[ $options == *"Apple TV+"* ]] || [[ $options == *"Plex"* ]] || [[ $options 
    [[ $options == *"Youtube TV"* ]] || [[ $options == *"Twitch"* ]] || [[ $options == *"Stim.io"* ]] || \
    [[ $options == *"WatchParty"* ]] || [[ $options == *"PokéRogue"* ]] || [[ $options == *"Pokébonk"* ]] || [[ $options == *"Afterplay.io"* ]] || \
    [[ $options == *"OnePlay"* ]] || [[ $options == *"AirGPU"* ]] || [[ $options == *"CloudDeck"* ]] || \
-   [[ $options == *"JioGamesCloud"* ]] || [[ $options == *"Cloudy Pad"* ]] || [[ -n "$custom_websites_str" ]]; then
+   [[ $options == *"Ministry of Gaming"* ]] || [[ $options == *"JioGamesCloud"* ]] || [[ $options == *"Cloudy Pad"* ]] || [[ -n "$custom_websites_str" ]]; then
 
     echo "User selected a Browser-based service or entered a website"
 
@@ -4408,6 +4409,7 @@ declare -A services=(
     ["OnePlay"]="oneplay|https://www.oneplay.in/dashboard/home"
     ["AirGPU"]="airgpu|https://app.airgpu.com"
     ["CloudDeck"]="clouddeck|https://clouddeck.app"
+    ["Ministry of Gaming"]="ministryofgaming|https://gaming.apponfly.com/"
     ["JioGamesCloud"]="jio|https://cloudplay.jiogames.com"
     ["Plex"]="plex|https://app.plex.tv/desktop/#!"
     ["Crunchyroll"]="crunchy|https://www.crunchyroll.com"
