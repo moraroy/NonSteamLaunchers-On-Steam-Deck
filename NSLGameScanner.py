@@ -5880,6 +5880,7 @@ for title in TARGET_TITLES:
 
 
 
+
 MAIN_MENU_BUTTON_CODE = r"""
 (() => {
     "use strict";
@@ -5887,7 +5888,6 @@ MAIN_MENU_BUTTON_CODE = r"""
     const ID = "my-custom-nsl-button";
     const LABEL = "NSL";
     const NAV_KEY = "custom-nsl-button";
-    const WRAPPER = "._1BbM8Qq8OL5N8gL4PYH397";
     const LOGO_URL = "https://raw.githubusercontent.com/moraroy/NonSteamLaunchers-On-Steam-Deck/refs/heads/main/logo.png";
 
     if (window.__nslMenuButtonInitializing ||
@@ -5924,6 +5924,21 @@ MAIN_MENU_BUTTON_CODE = r"""
         return null;
     }
 
+    function getMenuWrapper(element) {
+        if (!element) return null;
+
+        const menu = element.closest('[role="menu"]');
+        if (!menu) return null;
+
+        let current = element;
+
+        while (current.parentElement && current.parentElement !== menu) {
+            current = current.parentElement;
+        }
+
+        return current.parentElement === menu ? current : null;
+    }
+
     function getMenuElement(wrapper) {
         return wrapper?.querySelector('[role="menuitem"]') ||
             wrapper?.firstElementChild;
@@ -5939,8 +5954,8 @@ MAIN_MENU_BUTTON_CODE = r"""
         const settings = document.querySelector('[aria-label="Settings"]');
         const power = document.querySelector('[aria-label="Power"]');
 
-        const settingsWrapper = settings?.closest(WRAPPER);
-        const powerWrapper = power?.closest(WRAPPER);
+        const settingsWrapper = getMenuWrapper(settings);
+        const powerWrapper = getMenuWrapper(power);
         const menu = settingsWrapper?.parentElement;
 
         if (!settings || !power || !settingsWrapper ||
