@@ -5999,19 +5999,37 @@ MAIN_MENU_BUTTON_CODE = r"""
             element.removeAttribute("aria-label");
         });
 
-        const icon = button.querySelector("._36qQ1jQx09c12WwFv-rQ0R") ||
-            button.querySelector("svg")?.parentElement ||
-            button.firstElementChild;
+        const svg = button.querySelector("svg");
+        const icon = svg?.parentElement;
 
         if (icon) {
             icon.innerHTML = `<img src="${LOGO_URL}" alt=""
                 style="width:20px;height:20px;object-fit:contain">`;
         }
 
-        const label = button.querySelector("._2ADpTpv53dcY1uFpMWO1KT") ||
-            button.querySelector("span");
+        // Replace the cloned Settings text with NSL.
+        const labelElements = button.querySelectorAll(
+            "span, div, label"
+        );
 
-        if (label) label.textContent = LABEL;
+        let labelChanged = false;
+
+        labelElements.forEach(element => {
+            if (
+                element.children.length === 0 &&
+                element.textContent.trim() === "Settings"
+            ) {
+                element.textContent = LABEL;
+                labelChanged = true;
+            }
+        });
+
+        if (!labelChanged) {
+            console.warn(
+                "NSL: Settings label was not found in cloned button.",
+                button.outerHTML
+            );
+        }
 
         menu.insertBefore(wrapper, settingsWrapper.nextSibling);
 
